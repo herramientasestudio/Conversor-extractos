@@ -128,7 +128,7 @@ footer{margin-top:40px;font-size:12px;color:var(--muted);border-top:1px solid va
   <div class="count" id="count"></div>
 </div>
 
-<footer>El importe usa signo: negativo = débito, positivo = crédito. La columna «imputacion» se asigna por palabras clave y conviene revisarla. Si un banco cambia el diseño de su resumen, el conversor puede requerir ajuste. <span style="float:right;font-family:'JetBrains Mono',monospace">v9</span></footer>
+<footer>El importe usa signo: negativo = débito, positivo = crédito. La columna «imputacion» se asigna por palabras clave y conviene revisarla. Si un banco cambia el diseño de su resumen, el conversor puede requerir ajuste. <span style="float:right;font-family:'JetBrains Mono',monospace">v10</span></footer>
 </div>
 
 <script>
@@ -171,7 +171,7 @@ const BANKS = {
   santander:  {name:'Banco Santander',  keys:['santander'], saldoIni:['saldo anterior','saldo inicial','saldo ultimo resumen','saldo último resumen']},
   bbva:       {name:'BBVA',             keys:['bbva','banco frances','banco francés'], saldoIni:['saldo anterior','saldo inicial','saldo al']},
   brubank:    {name:'Brubank',          keys:['brubank'], saldoIni:['saldo inicial','saldo anterior']},
-  supervielle:{name:'Banco Supervielle',keys:['supervielle'], saldoIni:['saldo anterior','saldo inicial']},
+  supervielle:{name:'Banco Supervielle',keys:['supervielle'], saldoIni:['saldo anterior','saldo inicial','saldo del período anterior','saldo del periodo anterior'], contAfter:true, skipPreperiod:true},
   ciudad:     {name:'Banco Ciudad',     keys:['banco ciudad','ciudad de buenos aires'], saldoIni:['saldo anterior','saldo inicial']},
   provincia:  {name:'Banco Provincia',  keys:['banco provincia','banco de la provincia de buenos aires','bapro'], saldoIni:['saldo anterior','saldo inicial']},
   nacion:     {name:'Banco Nación',     keys:['banco de la nacion','banco de la nación','banco nacion','banco nación','bna'], saldoIni:['saldo anterior','saldo inicial']},
@@ -185,15 +185,15 @@ const BANKS = {
 
 /* ---------- clasificación (imputacion) ---------- */
 const CATS = [
-  {cat:'Impuesto al debito',   kw:['imp. deb','imp deb','impuesto ley 25413 deb','imp.s/debitos','impuesto debitos','iva rg','ley 25.413 deb','ley 25413 deb','imp. ley 25.413 s/ deb','impuesto al debito','s/debitos','s/débitos']},
-  {cat:'Impuesto al credito',  kw:['imp. cred','imp cred','impuesto ley 25413 cred','imp.s/creditos','impuesto creditos','ley 25.413 cred','ley 25413 cred','impuesto al credito','s/creditos','s/créditos','s/credito','s/crédito']},
+  {cat:'Impuesto al debito',   kw:['imp. deb','imp deb','impuesto ley 25413 deb','imp.s/debitos','impuesto debitos','iva rg','ley 25.413 deb','ley 25413 deb','imp. ley 25.413 s/ deb','impuesto al debito','s/debitos','s/débitos','créditos/db','creditos/db']},
+  {cat:'Impuesto al credito',  kw:['imp. cred','imp cred','impuesto ley 25413 cred','imp.s/creditos','impuesto creditos','ley 25.413 cred','ley 25413 cred','impuesto al credito','s/creditos','s/créditos','s/credito','s/crédito','créditos/cr','creditos/cr']},
   {cat:'Percepcion IIBB',      kw:['sircreb','sircupa','perc. iibb','percepcion iibb','percepción iibb','perc iibb','reg.recaudacion iibb','ing. brutos','ingresos brutos']},
-  {cat:'Percepcion IVA',       kw:['perc. iva','percepcion iva','percepción iva','i.v.a percep','iva percep','rg 2408','rg2408','rg 3337']},
+  {cat:'Percepcion IVA',       kw:['perc. iva','percepcion iva','percepción iva','i.v.a percep','iva percep','percepción i.v.a','percepcion i.v.a','rg 2408','rg2408','rg 3337']},
   {cat:'IVA',                  kw:['iva 21','iva 10,5','iva 10.5','iva tasa','iva general','i.v.a.','iva s/comision','iva s/ comision','iva debito fiscal']},
-  {cat:'Comisiones y gastos',  kw:['comision','comisión','mantenimiento','cargo','gasto','servicio de cuenta','uso de canales','paquete','fee']},
+  {cat:'Comisiones y gastos',  kw:['comision','comisión','mantenimiento','cargo','gasto','servicio de cuenta','uso de canales','paquete','fee','comis.','com.cheque']},
   {cat:'Impuesto de sellos',   kw:['sellos','impuesto de sellos','imp. sellos']},
   {cat:'Intereses pagados',    kw:['interes deudor','intereses deudores','int. deudores','interes por descubierto','intereses saldo deudor','punitorios']},
-  {cat:'Intereses ganados',    kw:['interes acreedor','intereses acreedores','int. acreedores','rendimiento','remuneracion saldo']},
+  {cat:'Intereses ganados',    kw:['interes acreedor','intereses acreedores','int. acreedores','rendimiento','remuneracion saldo','remuneración de saldo','remuneracion de saldo']},
   {cat:'Cuota de prestamo',    kw:['cuota prestamo','cuota préstamo','pago prestamo','debito prestamo','amortizacion prestamo']},
   {cat:'Extraccion de efectivo',kw:['extraccion','extracción','retiro atm','retiro cajero','extracash']},
   {cat:'Deposito de efectivo', kw:['deposito efectivo','depósito efectivo','deposito en efectivo','dep.efectivo']},
@@ -208,6 +208,7 @@ function classify(desc, importe){
   const d = desc.toLowerCase();
   // "Intereses pagados" de Banco Comercio = intereses que el banco le paga al cliente (crédito)
   if(d.includes('intereses pagados') && importe >= 0) return 'Intereses ganados';
+  if(/^iva\b/.test(d.trim())) return 'IVA';   // renglón que dice solo "IVA" (Supervielle)
   for(const c of CATS){
     if(c.kw.some(k => d.includes(k))) return c.cat;
   }
@@ -281,6 +282,7 @@ function detectAccount(lines){
 }
 
 /* ---------- parseo principal (motor por saldo corrido) ---------- */
+const FOOTER_TXT = /^(importante|los dep[oó]sitos|se prorrate|y\/o dep|superiores|de cuenta corriente|para consumidor|n[uú]mero de cuenta|detalle de mov|saldo (del|periodo|per[ií]odo)|clave bancaria)/i;
 function swapUS(str){
   return str.replace(/\d{1,3}(?:,\d{3})*\.\d{2}(?!\d)/g, m => m.replace(/,/g,'#').replace('.',',').replace(/#/g,'.'));
 }
@@ -317,7 +319,8 @@ function parseMovements(lines, bankId){
   let cuentaActual = '';
   let pendingNums = null; // importes que pdf.js separa en una línea propia
   let pendingDesc = null; // primera mitad de una descripción que pdf.js ubica antes de la fecha
-  const acctPat = /(?:cc\s*\$|ca\s*\$|cuenta|cta\.?|cbu|cvu)[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i;
+  // Supervielle: el número de cuenta está en "NUMERO DE CUENTA 22-xxxxxxx/3"; los CBU del detalle de transferencias no son la cuenta
+  const acctPat = cfg.contAfter ? /numero de cuenta[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i : /(?:cc\s*\$|ca\s*\$|cuenta|cta\.?|cbu|cvu)[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i;
   const ZONE_END = ['total movimientos','saldo al ','saldo final','saldo actual'];
   const PAGE_FOOTER = /^\d{1,3}\s*\/\s*\d{1,3}$/; // pie de página tipo "3/8"
   let colDeb = null, colCred = null, colSaldo = null; // bordes derechos de columnas (bancos tipo Patagonia)
@@ -417,6 +420,14 @@ function parseMovements(lines, bankId){
         }
         continue;
       }
+      if(cfg.contAfter && current){
+        // las líneas sin fecha ni importe debajo de un movimiento son su detalle (ej. Supervielle: CBU, beneficiario, referencia)
+        if(skipLine(t, low) || FOOTER_TXT.test(t) || t.length > 90){ movs.push(current); current = null; continue; }
+        if(current.detalle.length < 200) current.detalle = (current.detalle + ' ' + t).trim();
+        current.raw.push(t);
+        continue;
+      }
+      if(cfg.contAfter && !current) continue;   // texto suelto entre movimientos (encabezados de página): se ignora
       if(!current || !current.wrapCandidate){
         // texto que no continúa al movimiento actual: es la primera parte de la
         // descripción del PRÓXIMO movimiento (su línea de fecha trae solo el ID/importe)
@@ -445,8 +456,20 @@ function parseMovements(lines, bankId){
   const out = [];
   let warns = 0;
   saldoPrev = null;
+  // Supervielle: filas de cierre del período anterior (fecha < "DESDE") vienen sin saldo y el banco no las suma a sus totales
+  let periodStart = null;
+  if(cfg.skipPreperiod){
+    for(const l of lines.slice(0,40)){
+      const m = l.text.match(/desde\s+(\d{1,2})\/(\d{1,2})\/(\d{2,4})/i);
+      if(m){ let y = +m[3]; if(y < 100) y += 2000; periodStart = y*10000 + (+m[2])*100 + (+m[1]); break; }
+    }
+  }
+  const dateKey = f => { const m = (f||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); if(!m) return null; let y = +m[3]; if(y < 100) y += 2000; return y*10000 + (+m[2])*100 + (+m[1]); };
+  let iniMarker = null, firstIni = null;
   for(const mv of movs){
-    if(mv.marker){ saldoPrev = mv.ini; continue; }
+    if(mv.marker){ saldoPrev = mv.ini; iniMarker = mv.ini; continue; }
+    if(periodStart !== null){ const k = dateKey(mv.fecha); if(k !== null && k < periodStart) continue; }
+    if(firstIni === null && iniMarker !== null) firstIni = iniMarker;
     let importe = null, saldo = null;
     if(mv.nums.length < 2 && mv.importeCol != null){
       // el banco separa débitos y créditos en columnas: el signo viene de la posición
@@ -491,6 +514,7 @@ function parseMovements(lines, bankId){
       saldo: saldo !== null ? Math.round(saldo*100)/100 : '',
     });
   }
+  if(firstIni !== null) saldoInicial = firstIni;  // saldo inicial del primer tramo que tiene movimientos (ej. cuenta en U$S sin movimientos antes de la de $)
   return {movs: out, saldoInicial, warns};
 }
 
