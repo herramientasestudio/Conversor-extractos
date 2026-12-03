@@ -128,7 +128,7 @@ footer{margin-top:40px;font-size:12px;color:var(--muted);border-top:1px solid va
   <div class="count" id="count"></div>
 </div>
 
-<footer>El importe usa signo: negativo = débito, positivo = crédito. La columna «imputacion» se asigna por palabras clave y conviene revisarla. Si un banco cambia el diseño de su resumen, el conversor puede requerir ajuste. <span style="float:right;font-family:'JetBrains Mono',monospace">v10</span></footer>
+<footer>El importe usa signo: negativo = débito, positivo = crédito. La columna «imputacion» se asigna por palabras clave y conviene revisarla. Si un banco cambia el diseño de su resumen, el conversor puede requerir ajuste. <span style="float:right;font-family:'JetBrains Mono',monospace">v12</span></footer>
 </div>
 
 <script>
@@ -256,14 +256,18 @@ async function pdfToLines(file){
 
 /* ---------- detección de banco ---------- */
 function detectBank(lines, filename){
-  // Brubank: el nombre aparece recién en el pie del PDF y las descripciones pueden nombrar a Mercado Pago
-  const full = lines.map(l=>l.text).join(' ').toLowerCase();
-  if(full.includes('brubank s.a') || full.includes('@brubank')) return 'brubank';
   const all = (lines.slice(0,80).map(l=>l.text).join(' ') + ' ' + filename).toLowerCase();
+  let found = null;
   for(const [id,cfg] of Object.entries(BANKS)){
-    if(cfg.keys.some(k => all.includes(k))) return id;
+    if(cfg.keys.some(k => all.includes(k))){ found = id; break; }
   }
-  return null;
+  // Brubank: su nombre aparece recién en el pie del PDF y las descripciones pueden nombrar a Mercado Pago.
+  // Solo se aplica si no se reconoció otro banco (otros resúmenes pueden mencionar "Brubank S.A.U." en una transferencia).
+  if(found === null || found === 'mercadopago'){
+    const full = lines.map(l=>l.text).join(' ').toLowerCase();
+    if(full.includes('brubank s.a') || full.includes('@brubank')) return 'brubank';
+  }
+  return found;
 }
 
 /* ---------- detección de cuenta ---------- */
@@ -324,9 +328,9 @@ function parseMovements(lines, bankId){
   const ZONE_END = ['total movimientos','saldo al ','saldo final','saldo actual'];
   const PAGE_FOOTER = /^\d{1,3}\s*\/\s*\d{1,3}$/; // pie de página tipo "3/8"
   let colDeb = null, colCred = null, colSaldo = null; // bordes derechos de columnas (bancos tipo Patagonia)
-  const SKIP = ['saldo anterior','saldo inicial','saldo final','saldo al ','total ','transporte','subtotal','sin movimientos','fecha descripcion','fecha descripción','fecha concepto','detalle de movimientos','movimientos de la cuenta','resumen de cuenta','usted puede','ente regulador','banco central','entradas:','salidas:','id de la','operación','operacion','periodo:','período:','cvu:','cuit/','cuil:'];
+  const SKIP = ['saldo anterior','saldo inicial','saldo final','saldo al ','total ','transporte','subtotal','sin movimientos','fecha descripcion','fecha descripción','fecha concepto','detalle de movimientos','movimientos de la cuenta','resumen de cuenta','usted puede','ente regulador','banco central','entradas:','salidas:','id de la','periodo:','período:','cvu:','cuit/','cuil:'];
   // términos que solo indican encabezado/pie si la línea NO tiene importes (evita descartar "200 Paginas" en una descripción)
-  const SKIP_IF_NO_AMOUNT = ['hoja ','pagina','página'];
+  const SKIP_IF_NO_AMOUNT = ['hoja ','pagina','página','operación','operacion'];
   const skipLine = (txt, lowTxt) => SKIP.some(k=>lowTxt.includes(k)) ||
     (SKIP_IF_NO_AMOUNT.some(k=>lowTxt.includes(k)) && !(txt.match(NUM_RE)||[]).some(n=>/,\d{2}/.test(n)));
 
