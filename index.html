@@ -128,7 +128,7 @@ footer{margin-top:40px;font-size:12px;color:var(--muted);border-top:1px solid va
   <div class="count" id="count"></div>
 </div>
 
-<footer>El importe usa signo: negativo = débito, positivo = crédito. La columna «imputacion» se asigna por palabras clave y conviene revisarla. Si un banco cambia el diseño de su resumen, el conversor puede requerir ajuste. <span style="float:right;font-family:'JetBrains Mono',monospace">v12</span></footer>
+<footer>El importe usa signo: negativo = débito, positivo = crédito. La columna «imputacion» se asigna por palabras clave y conviene revisarla. Si un banco cambia el diseño de su resumen, el conversor puede requerir ajuste. <span style="float:right;font-family:'JetBrains Mono',monospace">v14</span></footer>
 </div>
 
 <script>
@@ -167,7 +167,7 @@ function numMatches(text){
 
 /* ---------- configuración por banco ---------- */
 const BANKS = {
-  galicia:    {name:'Banco Galicia',    keys:['banco galicia','galicia','bco. galicia'], saldoIni:['saldo anterior','saldo inicial','saldo al inicio']},
+  galicia:    {name:'Banco Galicia',    keys:['banco galicia','galicia','bco. galicia'], saldoIni:['saldo anterior','saldo inicial','saldo al inicio'], contAfter:true, iniFromFirst:true, acctRe:/N[°º]\s*(\d{5,8}-\d\s+\d{3}-\d)/},
   santander:  {name:'Banco Santander',  keys:['santander'], saldoIni:['saldo anterior','saldo inicial','saldo ultimo resumen','saldo último resumen']},
   bbva:       {name:'BBVA',             keys:['bbva','banco frances','banco francés'], saldoIni:['saldo anterior','saldo inicial','saldo al']},
   brubank:    {name:'Brubank',          keys:['brubank'], saldoIni:['saldo inicial','saldo anterior']},
@@ -238,6 +238,8 @@ async function pdfToLines(file){
     const ys = Object.keys(rows).map(Number).sort((a,b)=>b-a);
     for(const y of ys){
       const raw = rows[y].sort((a,b)=>a.x-b.x);
+      // BBVA imprime un código de barras en una fuente rota ("ËhlhtÊgÌ") pegado a la primera fecha de la página: se descarta
+      if(raw.length > 1 && /^[^\s\d]{3,14}$/.test(raw[0].s) && /[\u0080-\u00FF]/.test(raw[0].s) && /^\d{1,2}\/\d{1,2}(\/\d{2,4})?$/.test(raw[1].s.trim())) raw.shift();
       // unir un "-" pegado a un importe con $ (ej. saldo negativo "- $ 2.001,00" en Brubank);
       // un "-" suelto lejos del importe es solo un casillero vacío y no se toca
       const parts = [];
@@ -286,7 +288,7 @@ function detectAccount(lines){
 }
 
 /* ---------- parseo principal (motor por saldo corrido) ---------- */
-const FOOTER_TXT = /^(importante|los dep[oó]sitos|se prorrate|y\/o dep|superiores|de cuenta corriente|para consumidor|n[uú]mero de cuenta|detalle de mov|saldo (del|periodo|per[ií]odo)|clave bancaria)/i;
+const FOOTER_TXT = /^(importante|los dep[oó]sitos|se prorrate|y\/o dep|superiores|de cuenta corriente|para consumidor|n[uú]mero de cuenta|detalle de mov|saldo (del|periodo|per[ií]odo)|clave bancaria|total\b|consolidado|per[ií]odo comprendido)/i;
 function swapUS(str){
   return str.replace(/\d{1,3}(?:,\d{3})*\.\d{2}(?!\d)/g, m => m.replace(/,/g,'#').replace('.',',').replace(/#/g,'.'));
 }
@@ -324,11 +326,11 @@ function parseMovements(lines, bankId){
   let pendingNums = null; // importes que pdf.js separa en una línea propia
   let pendingDesc = null; // primera mitad de una descripción que pdf.js ubica antes de la fecha
   // Supervielle: el número de cuenta está en "NUMERO DE CUENTA 22-xxxxxxx/3"; los CBU del detalle de transferencias no son la cuenta
-  const acctPat = cfg.contAfter ? /numero de cuenta[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i : /(?:cc\s*\$|ca\s*\$|cuenta|cta\.?|cbu|cvu)[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i;
+  const acctPat = cfg.acctRe ? cfg.acctRe : cfg.contAfter ? /numero de cuenta[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i : /(?:cc\s*\$|ca\s*\$|cuenta|cta\.?|cbu|cvu)[\sNº°:.\-]*([\d][\d\-\/\.]{5,24})/i;
   const ZONE_END = ['total movimientos','saldo al ','saldo final','saldo actual'];
   const PAGE_FOOTER = /^\d{1,3}\s*\/\s*\d{1,3}$/; // pie de página tipo "3/8"
   let colDeb = null, colCred = null, colSaldo = null; // bordes derechos de columnas (bancos tipo Patagonia)
-  const SKIP = ['saldo anterior','saldo inicial','saldo final','saldo al ','total ','transporte','subtotal','sin movimientos','fecha descripcion','fecha descripción','fecha concepto','detalle de movimientos','movimientos de la cuenta','resumen de cuenta','usted puede','ente regulador','banco central','entradas:','salidas:','id de la','periodo:','período:','cvu:','cuit/','cuil:'];
+  const SKIP = ['saldo anterior','saldo inicial','saldo final','saldo al ','total ','transporte','subtotal','sin movimientos','fecha descripcion','fecha descripción','fecha concepto','detalle de movimientos','movimientos de la cuenta','resumen de cuenta','usted puede','ente regulador','banco central','entradas:','salidas:','id de la','periodo:','período:','cvu:','cuit/','cuil:','fecha origen','argentina s.a. - iva','cuit nro','sobre (','p á gina'];
   // términos que solo indican encabezado/pie si la línea NO tiene importes (evita descartar "200 Paginas" en una descripción)
   const SKIP_IF_NO_AMOUNT = ['hoja ','pagina','página','operación','operacion'];
   const skipLine = (txt, lowTxt) => SKIP.some(k=>lowTxt.includes(k)) ||
@@ -502,6 +504,8 @@ function parseMovements(lines, bankId){
         }
       } else {
         importe = mv.nums[mv.nums.length-2];
+        // Galicia: no rotula "saldo anterior"; se deduce del primer movimiento (saldo - importe con signo)
+        if(cfg.iniFromFirst && saldoInicial === null) saldoInicial = Math.round((saldo - importe)*100)/100;
       }
       saldoPrev = saldo;
     } else {
